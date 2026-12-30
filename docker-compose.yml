@@ -1,0 +1,86 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: navya-postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-navya_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-navya_password}
+      POSTGRES_DB: ${DB_NAME:-navya_rfid}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - navya-network
+
+  mosquitto:
+    image: eclipse-mosquitto:2-alpine
+    container_name: navya-mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_logs:/mosquitto/log
+    networks:
+      - navya-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: navya-backend
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-navya_user}:${DB_PASSWORD:-navya_password}@postgres:5432/${DB_NAME:-navya_rfid}
+      SECRET_KEY: ${SECRET_KEY:-your-secret-key-change-this-in-production}
+      MQTT_BROKER_HOST: mosquitto
+      MQTT_BROKER_PORT: 1883
+      DEBUG: "false"
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - mosquitto
+    networks:
+      - navya-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: navya-frontend
+    environment:
+      REACT_APP_API_BASE_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - navya-network
+
+  collector:
+    build:
+      context: ./collector
+      dockerfile: Dockerfile
+    container_name: navya-collector
+    environment:
+      MQTT_BROKER: mosquitto
+      API_BASE_URL: http://backend:8000
+      RFID_READER_TYPE: simulation
+    depends_on:
+      - mosquitto
+      - backend
+    networks:
+      - navya-network
+
+volumes:
+  postgres_data:
+  mosquitto_data:
+  mosquitto_logs:
+
+networks:
+  navya-network:
+    driver: bridge
